@@ -1,0 +1,101 @@
+name: Auto Backlog Runner
+
+on:
+  schedule:
+    - cron: "0 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: auto-backlog-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  run-next-task:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Check remaining backlog tasks
+        id: backlog
+        run: |
+          if [ ! -f AUTOMATION_BACKLOG.md ]; then
+            echo "has_tasks=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if grep -qE '^\s*-\s*\[\s\]' AUTOMATION_BACKLOG.md; then
+            echo "has_tasks=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_tasks=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Disable workflow when backlog is empty
+        if: steps.backlog.outputs.has_tasks == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow disable "auto-backlog.yml"
+          echo "Backlog empty. Workflow disabled."
+
+      - name: Setup Node.js
+        if: steps.backlog.outputs.has_tasks == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install dependencies
+        if: steps.backlog.outputs.has_tasks == 'true'
+        run: npm ci
+
+      - name: Setup agent CLI and implement next task
+        if: steps.backlog.outputs.has_tasks == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          npm install -g @google/gemini-cli
+          SLUG="task-$(date -u +%Y%m%d-%H%M%S)"
+          BRANCH="auto/${SLUG}"
+          git config user.name "auto-backlog-bot"
+          git config user.email "auto-backlog-bot@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+
+          gemini -p "Read AUTOMATION_BACKLOG.md. Pick the single highest-priority unchecked '- [ ]' item (Bug > Test > Refactor > Security > Performance > Docs). Implement it cleanly in this Expo TypeScript repo without touching secrets or pushing to main. Run 'npx tsc --noEmit' and tests if configured. Update AUTOMATION_BACKLOG.md to mark that item '[x]' and append any newly discovered tasks." --yolo
+
+      - name: Verify TypeScript, tests, and Expo bundle
+        if: steps.backlog.outputs.has_tasks == 'true'
+        run: |
+          npx tsc --noEmit
+          if node -e "const p=require('./package.json'); process.exit(p.scripts && p.scripts.test ? 0 : 1)"; then
+            npm test -- --ci
+          fi
+          npx expo export --platform web --output-dir /tmp/expo-web-check
+
+      - name: Commit and open Pull Request
+        if: steps.backlog.outputs.has_tasks == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "No changes produced. Skipping PR."
+            exit 0
+          fi
+          BRANCH=$(git rev-parse --abbrev-ref HEAD)
+          git add -A
+          git commit -m "auto: complete next backlog item (${BRANCH})"
+          git push -u origin "$BRANCH"
+          gh pr create \
+            --base main \
+            --head "$BRANCH" \
+            --title "auto: ${BRANCH#auto/}" \
+            --body "Automated hourly backlog run for SplitMate. Verified with \`npx tsc --noEmit\` and Expo export."
