@@ -100,6 +100,23 @@ export default function GroupDetailScreen() {
       Alert.alert('Không thể xóa', 'Nhóm cần tối thiểu 2 thành viên.');
       return;
     }
+    const hasRelatedExpenses = groupExpenses.some(
+      (e) =>
+        e.paidBy === memberId ||
+        e.splits.some((s) => s.memberId === memberId && s.amount > 0)
+    );
+    const hasRelatedSettlements = settlements.some(
+      (s) =>
+        s.groupId === group.id &&
+        (s.fromMemberId === memberId || s.toMemberId === memberId)
+    );
+    if (hasRelatedExpenses || hasRelatedSettlements) {
+      Alert.alert(
+        'Không thể xóa thành viên',
+        `${memberName} đang có khoản chi hoặc giao dịch thanh toán trong nhóm. Vui lòng xóa các khoản liên quan trước khi xóa thành viên này.`
+      );
+      return;
+    }
     Alert.alert('Xóa thành viên', `Xóa ${memberName} khỏi nhóm?`, [
       { text: 'Hủy', style: 'cancel' },
       {
