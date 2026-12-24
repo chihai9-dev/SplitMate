@@ -4,7 +4,7 @@ Thứ tự ưu tiên: **Sửa bug → Viết test → Refactor → Bảo mật �
 Quy ước: `- [ ]` chưa làm | `- [x]` xong (kèm nhánh/PR).
 
 ## 1. Sửa bug
-- [ ] `app/group/[id].tsx`: Chặn xóa thành viên đang có khoản chi (`paidBy` hoặc `splits`) trong nhóm, hoặc cảnh báo rõ thay vì để `ExpenseItem` rơi về `"Thành viên đã trả"`.
+- [x] `app/group/[id].tsx`: Chặn xóa thành viên đang có khoản chi (`paidBy` hoặc `splits`) trong nhóm, hoặc cảnh báo rõ thay vì để `ExpenseItem` rơi về `"Thành viên đã trả"`. (`auto/block-remove-member-with-expenses`)
 - [ ] `app/expense/add.tsx`: Reset `customSplits` sạch sẽ khi đổi nhóm (`selectedGroupId`) để tránh giữ giá trị cũ của thành viên nhóm trước.
 - [ ] `src/utils/receiptParser.ts`: Loại trừ các dòng chứa `SDT`, `TEL`, `HOTLINE`, `MST` trong `parseReceiptText` để không parse nhầm số điện thoại/mã số thuế thành món hàng.
 
